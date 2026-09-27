@@ -109,6 +109,22 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
     });
 }
 
+/** ProFit MOD
+ * iOS 27 no longer posts UIApplicationDidChangeStatusBarFrameNotification, so a rotation left the
+ * web view at the previous orientation's status bar offset. Re-lay out once the rotation has
+ * finished (the status bar frame is only final then; the notification carries no transition
+ * coordinator to wait on).
+ */
+-(void)cordovaViewWillTransitionToSize:(NSNotification*)notification
+{
+    __weak CDVStatusBar* weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [weakSelf resizeStatusBarBackgroundView];
+        [weakSelf resizeWebView];
+    });
+}
+/** */
+
 - (void)pluginInitialize
 {
     // init
@@ -121,6 +137,10 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(statusBarDidChangeFrame:) name: UIApplicationDidChangeStatusBarFrameNotification object:nil];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(cordovaViewWillAppear:) name: @"CDVViewWillAppearNotification" object:nil];
+
+    /** ProFit MOD */
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(cordovaViewWillTransitionToSize:) name: @"CDVViewWillTransitionToSizeNotification" object:nil];
+    /** */
 
     _statusBarOverlaysWebView = YES; // default
 
@@ -196,11 +216,55 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
     }
 }
 
+/** ProFit MOD
+ * iOS 27 answers the deprecated -[UIApplication statusBarFrame] with CGRectNull and
+ * -[UIApplication statusBarOrientation] with Unknown (iOS 26 still answered both), which left the
+ * web view at y = 0 under the status bar. Read both from the window scene instead: it reports the
+ * same values on every version since iOS 13.
+ */
+- (UIWindowScene*) windowScene
+{
+    UIWindowScene* scene = self.viewController.view.window.windowScene;
+
+    if (scene != nil) {
+        return scene;
+    }
+
+    // plugins initialize in viewDidLoad, before the view is in a window
+    for (UIScene* connected in [UIApplication sharedApplication].connectedScenes) {
+        if ([connected isKindOfClass:[UIWindowScene class]]) {
+            return (UIWindowScene*)connected;
+        }
+    }
+
+    return nil;
+}
+
+- (CGRect) currentStatusBarFrame
+{
+    UIWindowScene* scene = [self windowScene];
+    CGRect statusBarFrame = scene != nil ? scene.statusBarManager.statusBarFrame : CGRectNull;
+
+    if (CGRectIsNull(statusBarFrame)) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        statusBarFrame = [UIApplication sharedApplication].statusBarFrame;
+#pragma clang diagnostic pop
+    }
+
+    return CGRectIsNull(statusBarFrame) ? CGRectZero : statusBarFrame;
+}
+/** */
+
 - (void) initializeStatusBarBackgroundView
 {
-    CGRect statusBarFrame = [UIApplication sharedApplication].statusBarFrame;
+    /** ProFit MOD
+     * was [UIApplication sharedApplication].statusBarFrame and
+     * [[UIApplication sharedApplication] statusBarOrientation] (see currentStatusBarFrame)
+     */
+    CGRect statusBarFrame = [self currentStatusBarFrame];
 
-    if ([[UIApplication sharedApplication]statusBarOrientation] == UIInterfaceOrientationPortraitUpsideDown &&
+    if ([self windowScene].interfaceOrientation == UIInterfaceOrientationPortraitUpsideDown &&
         statusBarFrame.size.height + statusBarFrame.origin.y == [self.viewController.view.window bounds].size.height) {
 
         // When started in upside-down orientation on iOS 7, status bar will be bound to lower edge of the
@@ -208,6 +272,7 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
         // correct frame's coordinates
         statusBarFrame.origin.y = 0;
     }
+    /** */
 
     _statusBarBackgroundView = [[UIView alloc] initWithFrame:statusBarFrame];
     _statusBarBackgroundView.backgroundColor = _statusBarBackgroundColor;
@@ -419,7 +484,9 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
 }
 
 -(void)resizeStatusBarBackgroundView {
-    CGRect statusBarFrame = [UIApplication sharedApplication].statusBarFrame;
+    /** ProFit MOD - was [UIApplication sharedApplication].statusBarFrame (see currentStatusBarFrame) */
+    CGRect statusBarFrame = [self currentStatusBarFrame];
+    /** */
     CGRect sbBgFrame = _statusBarBackgroundView.frame;
     sbBgFrame.size = statusBarFrame.size;
     _statusBarBackgroundView.frame = sbBgFrame;
@@ -436,7 +503,9 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
 
     self.webView.frame = bounds;
 
-    CGRect statusBarFrame = [UIApplication sharedApplication].statusBarFrame;
+    /** ProFit MOD - was [UIApplication sharedApplication].statusBarFrame (see currentStatusBarFrame) */
+    CGRect statusBarFrame = [self currentStatusBarFrame];
+    /** */
     CGRect frame = self.webView.frame;
     CGFloat height = statusBarFrame.size.height;
 
