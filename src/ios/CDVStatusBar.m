@@ -125,6 +125,38 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
 }
 /** */
 
+/** ProFit MOD
+ * A video played full screen (the system player, its own window) hands the screen back with the
+ * web view laid out for no status bar: turned sideways while it played, the web view was sized for
+ * landscape, where there is none, and nothing is posted when the bar returns. So when a window
+ * goes away or the app's window is key again, look a few times while the bar settles, and lay the
+ * web view out again only when it really starts above the bottom of a visible status bar.
+ */
+-(void)windowsDidChange:(NSNotification*)notification
+{
+    __weak CDVStatusBar* weakSelf = self;
+    for (NSNumber* delay in @[@0.1, @0.6, @1.5]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf resizeWebViewIfUnderStatusBar];
+        });
+    }
+}
+
+-(void)resizeWebViewIfUnderStatusBar
+{
+    if (self.statusBarOverlaysWebView || !_statusBarVisible || self.viewController.view.window == nil || self.viewController.presentedViewController != nil) {
+        return;
+    }
+
+    CGFloat height = [self currentStatusBarFrame].size.height;
+
+    if (height > 0 && self.webView.frame.origin.y < height - 0.5) {
+        [self resizeStatusBarBackgroundView];
+        [self resizeWebView];
+    }
+}
+/** */
+
 - (void)pluginInitialize
 {
     // init
@@ -140,6 +172,8 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
 
     /** ProFit MOD */
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(cordovaViewWillTransitionToSize:) name: @"CDVViewWillTransitionToSizeNotification" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowsDidChange:) name:UIWindowDidBecomeHiddenNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowsDidChange:) name:UIWindowDidBecomeKeyNotification object:nil];
     /** */
 
     _statusBarOverlaysWebView = YES; // default
