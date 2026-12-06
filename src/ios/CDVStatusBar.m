@@ -252,7 +252,38 @@ static const void *kStatusBarStyle = &kStatusBarStyle;
 #pragma clang diagnostic pop
     }
 
-    return CGRectIsNull(statusBarFrame) ? CGRectZero : statusBarFrame;
+    statusBarFrame = CGRectIsNull(statusBarFrame) ? CGRectZero : statusBarFrame;
+
+    return [self duoStatusStrip:statusBarFrame];
+}
+
+/**
+ * The iPhone Duo (the folding iPhone) has no status bar across the top: its clock and Wi-Fi sit
+ * in a capsule that floats over the top right corner, and the scene reports a status bar only a
+ * couple of points high, so the page started at the very top edge. Give it a short strip
+ * (DUO_STATUS_STRIP) like the one every other iPhone's status bar makes: the web view starts
+ * under it and the background view colors it. Only an iPhone with a screen that squat (short
+ * side / long side >= 0.6 — every other iPhone is under 0.57, and an iPad is not a phone) whose
+ * window still has a top safe area gets it; every other device keeps its own status bar frame.
+ */
+static const CGFloat DUO_STATUS_STRIP = 20.0;
+
+- (CGRect) duoStatusStrip:(CGRect)statusBarFrame
+{
+    if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone || statusBarFrame.size.height >= DUO_STATUS_STRIP) {
+        return statusBarFrame;
+    }
+
+    CGRect screen = UIScreen.mainScreen.bounds;
+    CGFloat shortSide = MIN(screen.size.width, screen.size.height);
+    CGFloat longSide = MAX(screen.size.width, screen.size.height);
+    UIWindow* window = self.viewController.view.window;
+
+    if (longSide <= 0 || shortSide / longSide < 0.6 || window == nil || window.safeAreaInsets.top <= DUO_STATUS_STRIP) {
+        return statusBarFrame;
+    }
+
+    return CGRectMake(0, 0, window.bounds.size.width, DUO_STATUS_STRIP);
 }
 /** */
 
